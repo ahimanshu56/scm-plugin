@@ -1,0 +1,27 @@
+kind: pipeline
+type: docker
+name: build
+
+steps:
+  - name: test
+    image: golang:1.21
+    commands:
+      - go test -v ./...
+      - go build -o create-pr-plugin ./cmd/plugin
+
+  - name: docker
+    image: plugins/docker
+    settings:
+      repo: himanshuagrawal/create-pr-plugin
+      auto_tag: true
+      username:
+        from_secret: docker_username
+      password:
+        from_secret: docker_password
+    when:
+      event:
+        - tag
+        - push
+      branch:
+        - main
+

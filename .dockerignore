@@ -1,0 +1,57 @@
+# Exclude from Docker image
+
+# Config files with secrets
+.env
+.env.*
+*.env
+test-config.env
+test-harness.env
+
+# Build artifacts
+create-pr-plugin
+bin/
+*.exe
+
+# Git
+.git/
+.gitignore
+
+# Documentation (not needed in runtime image)
+*.md
+!README.md
+ARCHITECTURE.md
+API_APPROACH.md
+COMMITS.md
+LOCAL_TESTING.md
+TEST_HARNESS.md
+TOKEN_SETUP.md
+QUICKSTART.md
+EXAMPLES.md
+SUMMARY.md
+MIGRATION.md
+CHANGELOG.md
+
+# Test files
+test-local.sh
+*_test.go
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Temporary files
+/tmp/
+*.log
+
+# CI/CD (not needed in image)
+.drone.yml
+
+# Examples
+examples/
+
