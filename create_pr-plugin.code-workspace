@@ -1,0 +1,14 @@
+{
+	"folders": [
+		{
+			"path": "."
+		},
+		{
+			"path": "../comment-plugin"
+		},
+		{
+			"path": "../go-scm"
+		}
+	],
+	"settings": {}
+}

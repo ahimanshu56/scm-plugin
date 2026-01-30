@@ -1,0 +1,332 @@
+version: 1
+# Complete Pipeline Example with ALL Plugin Variables Properly Configured
+# This pipeline demonstrates using create-pr-plugin with automatic variable extraction
+
+pipeline:
+  clone:
+    depth: 1
+    ref:
+      name: <+inputs.branch>
+      type: branch
+    repo: <+inputs.repo>
+    connector: "<+inputs.gitConnector != null ? inputs.gitConnector.id : ''>"
+    
+  stages:
+    - name: code-coverage
+      steps:
+        # ============================================
+        # STEP 1: Run your coding agent or modifications
+        # ============================================
+        - name: coding_agent
+          run:
+            container:
+              image: himanshu6956/codecov:coding-agent-with-go
+            with:
+              detailed_logging: "true"
+              max_iterations: "200"
+              working_directory: /harness
+              show_diff: "false"
+              prompt: <+inputs.prompt>
+              code_coverage: "true"
+              verify: "true"
+              verification_criteria: <+inputs.verificationCriteria>
+            env:
+              ANTHROPIC_API_KEY: <+inputs.anthropicKey>
+        
+        # ============================================
+        # STEP 2: Show changes (optional, for debugging)
+        # ============================================
+        - name: show_git_diff
+          run:
+            shell: bash
+            script: |-
+              echo "=========================================="
+              echo "Changes made by the agent:"
+              echo "=========================================="
+              git add -A
+              git diff --cached --stat
+              echo ""
+              echo "=========================================="
+              echo "Detailed diff:"
+              echo "=========================================="
+              git diff --cached
+        
+        # ============================================
+        # STEP 3: Extract all plugin variables from environment
+        # ============================================
+        - name: extract_plugin_vars
+          run:
+            shell: bash
+            script: |-
+              #!/bin/bash
+              set -e
+              
+              echo "=========================================="
+              echo "Extracting Plugin Variables"
+              echo "=========================================="
+              
+              # SCM Provider
+              SCM_PROVIDER=$(echo "${DRONE_REPO_SCM:-github}" | tr '[:upper:]' '[:lower:]')
+              echo "PLUGIN_SCM_PROVIDER=$SCM_PROVIDER" >> $DRONE_OUTPUT
+              echo "✓ SCM Provider: $SCM_PROVIDER"
+              
+              # Repository - Extract from DRONE_REPO_LINK
+              if [[ "$DRONE_REPO_LINK" =~ github\.com/([^/]+)/([^/]+) ]]; then
+                REPO="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
+                NETRC_MACHINE="github.com"
+                NETRC_USERNAME="${BASH_REMATCH[1]}"
+              elif [[ "$DRONE_REPO_LINK" =~ gitlab\.com/([^/]+)/([^/]+) ]]; then
+                REPO="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
+                NETRC_MACHINE="gitlab.com"
+                NETRC_USERNAME="${BASH_REMATCH[1]}"
+              else
+                REPO="${DRONE_REPO_NAME:-<+inputs.repo>}"
+                NETRC_MACHINE="github.com"
+                NETRC_USERNAME=""
+              fi
+              echo "PLUGIN_REPO=$REPO" >> $DRONE_OUTPUT
+              echo "✓ Repository: $REPO"
+              
+              # Source Branch
+              SOURCE_BRANCH="${DRONE_SOURCE_BRANCH:-${DRONE_BRANCH:-main}}"
+              echo "PLUGIN_SOURCE_BRANCH=$SOURCE_BRANCH" >> $DRONE_OUTPUT
+              echo "✓ Source Branch: $SOURCE_BRANCH"
+              
+              # Netrc Configuration
+              echo "PLUGIN_NETRC_MACHINE=$NETRC_MACHINE" >> $DRONE_OUTPUT
+              echo "✓ Netrc Machine: $NETRC_MACHINE"
+              
+              if [[ -n "$NETRC_USERNAME" ]]; then
+                echo "PLUGIN_NETRC_USERNAME=$NETRC_USERNAME" >> $DRONE_OUTPUT
+                echo "✓ Netrc Username: $NETRC_USERNAME"
+              fi
+              
+              # Base URL
+              BASE_URL="${DRONE_SYSTEM_PROTO}://${DRONE_SYSTEM_HOST}"
+              echo "HARNESS_BASE_URL=$BASE_URL" >> $DRONE_OUTPUT
+              echo "✓ Base URL: $BASE_URL"
+              
+              # Output File
+              echo "PLUGIN_OUTPUT_FILE=$DRONE_OUTPUT" >> $DRONE_OUTPUT
+              echo "✓ Output File: $DRONE_OUTPUT"
+              
+              echo "=========================================="
+              echo "Variable extraction complete!"
+              echo "=========================================="
+        
+        # ============================================
+        # STEP 4: Push changes and create PR
+        # ============================================
+        - name: push_and_create_pr
+          run:
+            container:
+              image: himanshu6956/create-pr-plugin:latest
+            with:
+              # =====================================
+              # REQUIRED VARIABLES (Auto-extracted)
+              # =====================================
+              scm_provider: <+pipeline.stages.code_coverage.steps.extract_plugin_vars.output.outputVariables.PLUGIN_SCM_PROVIDER>
+              token: <+inputs.scmToken>
+              repo: <+pipeline.stages.code_coverage.steps.extract_plugin_vars.output.outputVariables.PLUGIN_REPO>
+              source_branch: <+pipeline.stages.code_coverage.steps.extract_plugin_vars.output.outputVariables.PLUGIN_SOURCE_BRANCH>
+              
+              # =====================================
+              # GIT AUTHENTICATION (Auto-extracted)
+              # =====================================
+              netrc_machine: <+pipeline.stages.code_coverage.steps.extract_plugin_vars.output.outputVariables.PLUGIN_NETRC_MACHINE>
+              netrc_username: <+pipeline.stages.code_coverage.steps.extract_plugin_vars.output.outputVariables.PLUGIN_NETRC_USERNAME>
+              netrc_password: <+inputs.scmToken>
+              
+              # =====================================
+              # BRANCH CONFIGURATION
+              # =====================================
+              branch_suffix: code-coverage-agent
+              unique_per_execution: "true"
+              force_push: "true"
+              
+              # =====================================
+              # COMMIT CONFIGURATION
+              # =====================================
+              commit_message: "Code coverage: automated coverage increase by code-coverage-agent"
+              git_user_email: harness-auto-fix-ai@harness.io
+              git_user_name: Harness Auto-fix Bot
+              
+              # =====================================
+              # PULL REQUEST CONFIGURATION
+              # =====================================
+              create_pr: "true"
+              pr_title: "Code Coverage: Automated test additions"
+              pr_description: |-
+                ## 🤖 Automated Code Coverage Improvements
+                
+                This PR was automatically generated by the code-coverage-agent.
+                
+                ### Changes Made
+                - Added automated tests to increase code coverage
+                - Generated by: code-coverage-agent
+                - Pipeline: <+pipeline.name>
+                - Execution: <+pipeline.executionId>
+                
+                ### Review Guidelines
+                Please review the generated tests carefully:
+                1. Verify test logic is correct
+                2. Check for edge cases
+                3. Ensure tests follow project conventions
+                4. Run tests locally before merging
+                
+                ---
+                *Generated on: $(date)*
+                *Build: <+pipeline.executionUrl>*
+              is_draft: "false"
+              bypass_rules: "false"
+              
+              # =====================================
+              # CONTROL FLAGS
+              # =====================================
+              push_changes: "true"
+              debug: "true"
+              dry_run: "false"
+              
+              # =====================================
+              # OUTPUT CONFIGURATION
+              # =====================================
+              output_file: <+pipeline.stages.code_coverage.steps.extract_plugin_vars.output.outputVariables.PLUGIN_OUTPUT_FILE>
+              
+            env:
+              # =====================================
+              # HARNESS-SPECIFIC (for Harness Code)
+              # Only used when scm_provider=harness
+              # =====================================
+              HARNESS_ACCOUNT_ID: <+account.identifier>
+              HARNESS_ORG_ID: <+org.identifier>
+              HARNESS_PROJECT_ID: <+project.identifier>
+              HARNESS_BASE_URL: <+pipeline.stages.code_coverage.steps.extract_plugin_vars.output.outputVariables.HARNESS_BASE_URL>
+        
+        # ============================================
+        # STEP 5: Notify about PR creation (optional)
+        # ============================================
+        - name: notify_pr_created
+          run:
+            shell: bash
+            script: |-
+              PR_URL="<+pipeline.stages.code_coverage.steps.push_and_create_pr.output.outputVariables.PR_URL>"
+              PR_NUMBER="<+pipeline.stages.code_coverage.steps.push_and_create_pr.output.outputVariables.PR_NUMBER>"
+              FIX_BRANCH="<+pipeline.stages.code_coverage.steps.push_and_create_pr.output.outputVariables.FIX_BRANCH>"
+              IS_DIFF_PRESENT="<+pipeline.stages.code_coverage.steps.push_and_create_pr.output.outputVariables.IS_DIFF_PRESENT>"
+              
+              echo "=========================================="
+              echo "Pull Request Created Successfully!"
+              echo "=========================================="
+              echo "PR Number: $PR_NUMBER"
+              echo "PR URL: $PR_URL"
+              echo "Branch: $FIX_BRANCH"
+              echo "Changes Present: $IS_DIFF_PRESENT"
+              echo "=========================================="
+              
+              # You can add notifications here:
+              # - Send Slack message
+              # - Post to Teams
+              # - Send email
+              # - Update Jira ticket
+              # etc.
+
+      platform:
+        os: linux
+        arch: arm64
+  
+  # ============================================
+  # INPUT PARAMETERS
+  # ============================================
+  inputs:
+    anthropicKey:
+      type: secret
+      default: autofix_anthropic_api_key
+      description: Anthropic API key for the coding agent
+      required: true
+    
+    scmToken:
+      type: secret
+      required: true
+      description: |
+        Authentication token for SCM operations:
+        - For GitHub: Personal Access Token with 'repo' scope
+        - For GitLab: Personal Access Token with 'api' scope
+        - For Harness Code: Harness API Key
+    
+    gitConnector:
+      type: connector
+      description: Git connector for cloning the repository
+      required: false
+    
+    repo:
+      type: string
+      required: true
+      description: |
+        Repository identifier:
+        - For GitHub/GitLab: owner/repo (e.g., 'ahimanshu56/test')
+        - For Harness Code: just repo name (e.g., 'go-example')
+      example: ahimanshu56/test
+    
+    branch:
+      type: string
+      default: main
+      description: The branch to clone from and create PR against
+      required: false
+    
+    prompt:
+      type: string
+      required: true
+      description: The prompt/task for the coding agent to execute
+      example: "Add unit tests to increase code coverage to 80%"
+    
+    verificationCriteria:
+      type: string
+      required: false
+      description: The verification criteria code coverage agent should meet
+      example: "Code coverage should be above 80%"
+
+---
+# ============================================
+# USAGE EXAMPLES
+# ============================================
+
+# Example 1: GitHub Repository
+# Inputs:
+#   scmToken: GitHub Personal Access Token (ghp_xxxx)
+#   repo: ahimanshu56/test
+#   branch: main
+#   prompt: "Add tests for the authentication module"
+
+# Example 2: Harness Code Repository
+# Before running, update extract_plugin_vars step to set:
+#   PLUGIN_SCM_PROVIDER=harness
+#   PLUGIN_REPO=go-example (just repo name, not owner/repo)
+# Inputs:
+#   scmToken: Harness API Key (pat.xxxx)
+#   repo: go-example
+#   branch: main
+#   prompt: "Add tests for the API endpoints"
+
+# Example 3: GitLab Repository
+# Inputs:
+#   scmToken: GitLab Personal Access Token
+#   repo: username/project
+#   branch: main
+#   prompt: "Add integration tests"
+
+# ============================================
+# OUTPUT VARIABLES (Available after push_and_create_pr step)
+# ============================================
+# - FIX_BRANCH: The branch where changes were pushed
+# - IS_DIFF_PRESENT: true/false if changes were made
+# - PR_NUMBER: The pull request number
+# - AUTOFIX_PR_ID: Alias for PR_NUMBER
+# - PR_URL: Direct URL to the pull request
+# - COMMIT_SHA: SHA of the new commit
+# - ORIGINAL_COMMIT_SHA: SHA before changes
+
+# Access them in subsequent steps:
+# <+pipeline.stages.code_coverage.steps.push_and_create_pr.output.outputVariables.PR_URL>
+# <+pipeline.stages.code_coverage.steps.push_and_create_pr.output.outputVariables.PR_NUMBER>
+# <+pipeline.stages.code_coverage.steps.push_and_create_pr.output.outputVariables.FIX_BRANCH>
+
